@@ -9,21 +9,28 @@ jobs:
     - name: Set up JDK
       uses: actions/setup-java@v4
       with:
-        distribution: 'adopt'
+        distribution: 'temurin'
         java-version: '11'
-    - name: Clone Repository
-      run: |
-        repo="ssh://git@git.mclarkdev.com:2222/${{ gitea.repository }}"
-        echo "Cloning $repo" && git clone --recurse-submodules $repo .
-    - name: Build artifacts with Maven
-      run: mvn clean install -Dgpg.passphrase="${{ secrets.GPG_PASS }}"
+        server-id: gitea
+        server-username: GITHUB_ACTOR
+        server-password: DEPLOY_TOKEN
+        overwrite-settings: false
+    - name: Check out the pushed commit
+      uses: actions/checkout@v4
+      with:
+        persist-credentials: false
+    - name: Verify review build
+      if: github.ref != 'refs/heads/master' && !startsWith(github.ref, 'refs/heads/release/')
+      run: mvn -B -nsu clean verify
     - name: Publish artifacts
-      run: mvn deploy
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))
+      run: mvn -B clean deploy
+      env:
+        DEPLOY_TOKEN: ${{ secrets.DEPLOY_TOKEN }}
     - name: Archive job artifacts
       uses: actions/upload-artifact@v3
       with:
         name: artifacts
         path: |
-          target/*pom
-          target/*jar
-          target/*asc
+          target/*.jar
+          target/*.asc
