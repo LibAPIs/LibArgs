@@ -3,7 +3,15 @@ package com.mclarkdev.tools.libargs;
 import org.junit.Assert;
 import org.junit.Test;
 
-public class TLibArgs {
+public class LibArgsTest {
+
+	@Test
+	public void flagsDoNotRequireAValue() {
+		LibArgs args = new LibArgs(new String[] {"--config", "--reset"});
+		Assert.assertTrue(args.isSet("config"));
+		Assert.assertTrue(args.isSet("reset"));
+		Assert.assertFalse(args.isSet("confirm"));
+	}
 
 	@Test
 	public void testLibArgsNullArgs() {

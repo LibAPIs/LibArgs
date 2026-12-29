@@ -10,7 +10,7 @@ Include the library in your project by adding the following dependency to your p
 <dependency>
 	<groupId>com.mclarkdev.tools</groupId>
 	<artifactId>libargs</artifactId>
-	<version>1.7.0</version>
+	<version>1.7.1-SNAPSHOT</version>
 </dependency>
 ```
 
@@ -31,6 +31,8 @@ Then simply run your application with the desired arguments:
 $ java -jar myApp.jar --name world
 Hello, world.
 ```
+
+Use `isSet("config")` for a standalone flag like `--config`. Use `getBoolean("debug", false)` for a value like `--debug true`.
 
 # License
 

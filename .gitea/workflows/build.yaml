@@ -1,29 +1,76 @@
 name: Java Build
 
-on: [push]
+on: [push, pull_request]
 
 jobs:
   Build-Artifacts:
     runs-on: linux-amd64
+    env:
+      MAVEN_OPTS: -Dmaven.repo.local=${{ github.workspace }}/.m2-review
     steps:
     - name: Set up JDK
       uses: actions/setup-java@v4
       with:
-        distribution: 'adopt'
-        java-version: '11'
-    - name: Clone Repository
+        distribution: temurin
+        java-version: '17'
+        overwrite-settings: false
+    - name: Check out the triggering commit
+      env:
+        BUILD_SHA: ${{ github.sha }}
       run: |
-        repo="ssh://git@git.mclarkdev.com:2222/${{ gitea.repository }}"
-        echo "Cloning $repo" && git clone --recurse-submodules $repo .
-    - name: Build artifacts with Maven
-      run: mvn clean install -Dgpg.passphrase="${{ secrets.GPG_PASS }}"
-    - name: Publish artifacts
-      run: mvn deploy
+        set -eu
+        git init -q .
+        git fetch --depth=1 --no-tags "ssh://git@git.mclarkdev.com:2222/${{ gitea.repository }}.git" "$BUILD_SHA"
+        git checkout -q --detach "$BUILD_SHA"
+    - name: Build and verify
+      run: mvn -B -ntp -nsu clean verify
     - name: Archive job artifacts
       uses: actions/upload-artifact@v3
       with:
-        name: artifacts
+        name: LibArgs-${{ github.run_id }}
+        if-no-files-found: error
         path: |
-          target/*pom
-          target/*jar
-          target/*asc
+          target/*.jar
+          target/*.asc
+    - name: Publish verified Maven artifacts
+      if: github.event_name == 'push' && (github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/heads/release/'))
+      env:
+        DEPLOY_TOKEN: ${{ secrets.LIBAPIS_MAVEN_TOKEN }}
+      run: |
+        set -eu
+        : "${DEPLOY_TOKEN:?Set the LIBAPIS_MAVEN_TOKEN Actions secret with package write access to LibAPIs}"
+        set -- target/libargs-*-sources.jar
+        test "$#" -eq 1 && test -f "$1" || exit 1
+        base=${1%-sources.jar}
+        mvn -B -ntp -nsu -s .gitea/maven-settings.xml \
+          org.apache.maven.plugins:maven-deploy-plugin:3.1.4:deploy-file \
+          -DrepositoryId=gitea -Durl=https://git.mclarkdev.com/api/packages/LibAPIs/maven \
+          -DpomFile=pom.xml -Dfile="$base.jar" -Dsources="$base-sources.jar" -Djavadoc="$base-javadoc.jar"
+
+        # Resolve through the registry as a separate Maven consumer.
+        version=${base#target/libargs-}
+        cat > target/consumer.xml <<EOF
+        <project>
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>check</groupId><artifactId>consumer</artifactId><version>1</version>
+          <repositories><repository>
+            <id>gitea</id><url>https://git.mclarkdev.com/api/packages/LibAPIs/maven</url>
+          </repository></repositories>
+          <dependencies>
+        EOF
+        for classifier in '' sources javadoc; do
+          cat >> target/consumer.xml <<EOF
+          <dependency>
+            <groupId>com.mclarkdev.tools</groupId><artifactId>libargs</artifactId>
+            <version>$version</version>${classifier:+<classifier>$classifier</classifier>}
+          </dependency>
+        EOF
+        done
+        echo '</dependencies></project>' >> target/consumer.xml
+        mvn -B -ntp -U -s .gitea/maven-settings.xml -f target/consumer.xml \
+          org.apache.maven.plugins:maven-dependency-plugin:3.7.0:copy-dependencies \
+          -DexcludeTransitive=true -DoutputDirectory="$PWD/target/resolved"
+        cmp pom.xml "$PWD/.m2-review/com/mclarkdev/tools/libargs/$version/libargs-$version.pom"
+        for file in "$base.jar" "$base-sources.jar" "$base-javadoc.jar"; do
+          cmp "$file" "target/resolved/${file##*/}"
+        done
