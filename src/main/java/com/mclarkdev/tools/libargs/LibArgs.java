@@ -163,10 +163,14 @@ public class LibArgs {
 	}
 
 	/**
-	 * Retrieve a boolean value from the parsed arguments.
-	 * 
-	 * @param key the parameter key
-	 * @return parameter value, or default
+	 * Reads the token following the first occurrence of the option. Only
+	 * {@code true}, ignoring case, parses as true. All other supplied tokens
+	 * parse as false, even when the default is true.
+	 *
+	 * @param key option name without the leading {@code --}
+	 * @param defVal value used only when the option is absent
+	 * @return the parsed boolean or {@code defVal} for an absent option
+	 * @throws IllegalArgumentException if the option is the last argument
 	 */
 	public boolean getBoolean(String key, boolean defVal) {
 
